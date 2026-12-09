@@ -157,6 +157,7 @@ async function viewQuiz(quiz) {
     .from('questions')
     .select('*')
     .eq('quiz_id', quiz.id)
+    .order('set_label', { ascending: true, nullsFirst: true })
     .order('order_index', { ascending: true });
 
   if (error) {
@@ -171,7 +172,7 @@ async function viewQuiz(quiz) {
   body.innerHTML = questions.map((q, idx) => `
     <div class="card" style="margin-bottom: 1rem; box-shadow: none; background: var(--bg-glass);">
       <div class="review-head">
-        <span class="strong">Q${idx + 1}</span>
+        <span class="strong">Q${idx + 1}${q.set_label ? ` · Set ${escapeHtml(q.set_label)}` : ''}</span>
         <span class="badge badge-primary">${fmtNum(q.marks)} mark${Number(q.marks) === 1 ? '' : 's'}</span>
       </div>
       <div class="review-question">${escapeHtml(q.question_text)}</div>

@@ -105,6 +105,7 @@ async function loadQuiz(quizId) {
     text: q.question_text,
     marks: Number(q.marks),
     correct: q.correct_option,
+    set: q.set_label || '',
     options: (q.options || []).map(o => ({ id: o.id, text: o.text }))
   }));
   if (questions.length === 0) questions = [blankQuestion()];
@@ -146,6 +147,8 @@ function renderQuestions() {
       <div class="question-builder-header">
         <div class="question-drag-title">Question ${idx + 1} <span class="badge badge-draft">${isTF ? 'True / False' : 'Multiple choice'}</span></div>
         <div class="toolbar" style="gap: 0.4rem;">
+          <label class="small muted" for="set-${idx}" title="Question set: each student gets one set at random. Leave empty to show this question to everyone.">Set</label>
+          <input id="set-${idx}" type="text" maxlength="2" class="form-control q-set" style="width: 52px; padding: 0.35rem 0.5rem; text-transform: uppercase;" value="${escapeHtml(q.set || '')}" placeholder="–" ${dis}>
           <label class="small muted" for="marks-${idx}">Marks</label>
           <input id="marks-${idx}" type="number" step="0.5" min="0.5" max="99" class="form-control q-marks" style="width: 80px; padding: 0.35rem 0.6rem;" value="${q.marks}" ${dis}>
           ${isLocked ? '' : `
@@ -181,6 +184,7 @@ function renderQuestions() {
     `;
 
     card.querySelector('.q-marks').addEventListener('input', (e) => { q.marks = parseFloat(e.target.value) || 0; markDirty(); updateSummary(); });
+    card.querySelector('.q-set').addEventListener('input', (e) => { q.set = e.target.value.trim().toUpperCase(); markDirty(); updateSummary(); });
     card.querySelector('.q-prompt').addEventListener('input', (e) => { q.text = e.target.value; markDirty(); });
     card.querySelectorAll(`input[name="correct_${idx}"]`).forEach(r => r.addEventListener('change', (e) => { q.correct = e.target.value; markDirty(); }));
     card.querySelectorAll('.opt-input').forEach(inp => inp.addEventListener('input', (e) => { q.options[Number(e.target.dataset.opt)].text = e.target.value; markDirty(); }));
@@ -223,7 +227,20 @@ function renderQuestions() {
 
 function updateSummary() {
   const total = questions.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
-  $('questions-summary').textContent = `${questions.length} question${questions.length === 1 ? '' : 's'} · ${fmtNum(total)} marks total`;
+  const sets = [...new Set(questions.map(q => q.set).filter(Boolean))].sort();
+  if (sets.length === 0) {
+    $('questions-summary').textContent = `${questions.length} question${questions.length === 1 ? '' : 's'} · ${fmtNum(total)} marks total`;
+    return;
+  }
+  // Each student sits the shared questions plus one set
+  const shared = questions.filter(q => !q.set);
+  const sharedMarks = shared.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+  const parts = sets.map(s => {
+    const inSet = questions.filter(q => q.set === s);
+    const marks = sharedMarks + inSet.reduce((sum, q) => sum + (Number(q.marks) || 0), 0);
+    return `Set ${s}: ${shared.length + inSet.length} questions, ${fmtNum(marks)} marks`;
+  });
+  $('questions-summary').textContent = `${sets.length} sets, one per student at random · ${parts.join(' · ')}`;
 }
 
 function addQuestion(type) {
@@ -322,6 +339,7 @@ async function save(status) {
     question_type: q.type,
     marks: Number(q.marks),
     correct_option: q.correct,
+    set_label: q.set || null,
     options: q.options.map(o => ({ id: o.id, text: o.text.trim() }))
   }));
 

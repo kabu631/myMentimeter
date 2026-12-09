@@ -34,3 +34,6 @@ node_modules/
 
 # Private notes (e.g. the faculty sign-up code) - never publish
 sql/code.txt
+
+# Quiz question banks and answer keys - never publish
+private/

@@ -190,6 +190,10 @@ CREATE TABLE IF NOT EXISTS public.questions (
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+-- Question sets: a quiz may hold several sets (A, B, C...). Each student is
+-- given one set at random (see private.quiz_set_for); questions with no set
+-- label are shown to everyone.
+ALTER TABLE public.questions ADD COLUMN IF NOT EXISTS set_label TEXT;
 
 CREATE TABLE IF NOT EXISTS public.quiz_attempts (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -203,6 +207,7 @@ CREATE TABLE IF NOT EXISTS public.quiz_attempts (
     CONSTRAINT unique_student_quiz_attempt UNIQUE (quiz_id, student_id),
     CONSTRAINT chk_score_range CHECK (score >= 0 AND score <= total_marks)
 );
+ALTER TABLE public.quiz_attempts ADD COLUMN IF NOT EXISTS question_set TEXT;   -- the set this student was given
 
 CREATE TABLE IF NOT EXISTS public.attempt_answers (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -537,11 +542,28 @@ CREATE TRIGGER trg_protect_profile_fields
     FOR EACH ROW EXECUTE FUNCTION private.protect_profile_fields();
 
 -- 5c. Keep quizzes.total_marks / question_count in sync with the questions table.
+-- Which question set a student gets in a quiz: NULL when the quiz has no sets.
+-- The choice is random-looking but fixed (a hash of student + quiz), so it never
+-- changes on refresh, and neighbours are likely to get different sets.
+CREATE OR REPLACE FUNCTION private.quiz_set_for(p_quiz_id UUID, p_student_id UUID)
+RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+    SELECT s.labels[1 + (('x' || substr(md5(p_student_id::TEXT || ':' || p_quiz_id::TEXT), 1, 7))::BIT(28)::INT
+                         % array_length(s.labels, 1))]
+    FROM (SELECT array_agg(DISTINCT set_label ORDER BY set_label) AS labels
+          FROM public.questions WHERE quiz_id = p_quiz_id AND set_label IS NOT NULL) s
+    WHERE s.labels IS NOT NULL AND p_student_id IS NOT NULL;
+$$;
+
+-- Totals are what ONE student sits: the shared questions plus the largest set.
 CREATE OR REPLACE FUNCTION private.recalc_quiz_totals(p_quiz_id UUID)
 RETURNS VOID LANGUAGE sql SECURITY DEFINER SET search_path = public AS $$
     UPDATE public.quizzes
-    SET total_marks = coalesce((SELECT sum(marks) FROM public.questions WHERE quiz_id = p_quiz_id), 0),
-        question_count = (SELECT count(*) FROM public.questions WHERE quiz_id = p_quiz_id)
+    SET total_marks = coalesce((SELECT sum(marks) FROM public.questions WHERE quiz_id = p_quiz_id AND set_label IS NULL), 0)
+                    + coalesce((SELECT max(t) FROM (SELECT sum(marks) AS t FROM public.questions
+                                WHERE quiz_id = p_quiz_id AND set_label IS NOT NULL GROUP BY set_label) s), 0),
+        question_count = (SELECT count(*) FROM public.questions WHERE quiz_id = p_quiz_id AND set_label IS NULL)
+                    + coalesce((SELECT max(n) FROM (SELECT count(*) AS n FROM public.questions
+                                WHERE quiz_id = p_quiz_id AND set_label IS NOT NULL GROUP BY set_label) s), 0)
     WHERE id = p_quiz_id;
 $$;
 
@@ -571,9 +593,7 @@ CREATE TRIGGER trg_sync_quiz_totals
 UPDATE public.quizzes SET published_at = created_at WHERE published_at IS NULL AND status <> 'draft';
 
 -- Backfill totals for existing quizzes
-UPDATE public.quizzes z
-SET total_marks = coalesce((SELECT sum(marks) FROM public.questions q WHERE q.quiz_id = z.id), 0),
-    question_count = (SELECT count(*) FROM public.questions q WHERE q.quiz_id = z.id);
+SELECT private.recalc_quiz_totals(id) FROM public.quizzes;
 
 -- 5d. Automatic enrollment: every student takes every active subject of their class.
 --     A student who changes class is dropped from the old class's subjects,
@@ -822,7 +842,8 @@ CREATE VIEW private.student_questions WITH (security_barrier = true) AS
 SELECT q.id, q.quiz_id, q.question_text, q.question_type, q.options, q.marks, q.order_index
 FROM public.questions q
 JOIN public.quizzes z ON z.id = q.quiz_id
-WHERE (z.status IN ('published', 'closed') AND private.is_enrolled(z.course_id))
+WHERE (z.status IN ('published', 'closed') AND private.is_enrolled(z.course_id)
+       AND (q.set_label IS NULL OR q.set_label = private.quiz_set_for(q.quiz_id, auth.uid())))
    OR private.owns_course(z.course_id);
 
 CREATE VIEW public.student_questions WITH (security_invoker = true) AS
@@ -949,11 +970,13 @@ DECLARE
     v_score NUMERIC(6, 2) := 0;
     v_selected TEXT;
     v_correct BOOLEAN;
+    v_set TEXT;
 BEGIN
     IF v_uid IS NULL THEN
         RETURN jsonb_build_object('success', false, 'error', 'Please sign in again.');
     END IF;
 
+    v_set := private.quiz_set_for(p_quiz_id, v_uid);   -- NULL when the quiz has no sets
     SELECT * INTO v_quiz FROM public.quizzes WHERE id = p_quiz_id;
     IF NOT FOUND OR NOT private.is_enrolled(v_quiz.course_id) THEN
         RETURN jsonb_build_object('success', false, 'error', 'Quiz not found, or it is not for one of your subjects.');
@@ -966,16 +989,18 @@ BEGIN
     END IF;
 
     BEGIN
-        INSERT INTO public.quiz_attempts (quiz_id, student_id, status, score, total_marks)
-        VALUES (p_quiz_id, v_uid, 'submitted', 0, 0)
+        INSERT INTO public.quiz_attempts (quiz_id, student_id, status, score, total_marks, question_set)
+        VALUES (p_quiz_id, v_uid, 'submitted', 0, 0, v_set)
         RETURNING id INTO v_attempt_id;
     EXCEPTION WHEN unique_violation THEN
         RETURN jsonb_build_object('success', false, 'error', 'You have already submitted this quiz.');
     END;
 
+    -- grade only the questions this student was given
     FOR v_q IN
         SELECT id, marks, correct_option FROM public.questions
-        WHERE quiz_id = p_quiz_id ORDER BY order_index
+        WHERE quiz_id = p_quiz_id AND (set_label IS NULL OR set_label = v_set)
+        ORDER BY order_index
     LOOP
         v_total := v_total + v_q.marks;
 
@@ -1061,7 +1086,8 @@ BEGIN
     INTO v_questions
     FROM public.questions q
     LEFT JOIN public.attempt_answers a ON a.question_id = q.id AND a.attempt_id = v_attempt.id
-    WHERE q.quiz_id = v_quiz.id;
+    WHERE q.quiz_id = v_quiz.id
+      AND (q.set_label IS NULL OR v_attempt.question_set IS NULL OR q.set_label = v_attempt.question_set);
 
     RETURN jsonb_build_object(
         'success', true,
@@ -1071,6 +1097,7 @@ BEGIN
             'id', v_attempt.id,
             'score', v_attempt.score,
             'total_marks', v_attempt.total_marks,
+            'question_set', v_attempt.question_set,
             'submitted_at', v_attempt.submitted_at
         ),
         'quiz', jsonb_build_object(
@@ -1154,7 +1181,7 @@ BEGIN
         DELETE FROM public.questions WHERE quiz_id = v_id;
         FOR v_q IN SELECT value FROM jsonb_array_elements(coalesce(p_questions, '[]'::JSONB)) LOOP
             v_idx := v_idx + 1;
-            INSERT INTO public.questions (quiz_id, question_text, question_type, options, correct_option, marks, order_index)
+            INSERT INTO public.questions (quiz_id, question_text, question_type, options, correct_option, marks, order_index, set_label)
             VALUES (
                 v_id,
                 trim(v_q->>'question_text'),
@@ -1162,7 +1189,8 @@ BEGIN
                 v_q->'options',
                 v_q->>'correct_option',
                 coalesce((v_q->>'marks')::NUMERIC, 1),
-                v_idx
+                v_idx,
+                nullif(upper(trim(v_q->>'set_label')), '')
             );
         END LOOP;
     END IF;
@@ -1475,6 +1503,7 @@ GRANT EXECUTE ON FUNCTION
     private.is_teacher(), private.is_admin(), private.owns_course(UUID), private.is_enrolled(UUID),
     private.quiz_course_id(UUID), private.quiz_has_attempts(UUID), private.course_has_attempts(UUID),
     private.teaches_student(UUID), private.is_my_teacher(UUID), private.can_view_attempt(UUID),
+    private.quiz_set_for(UUID, UUID),
     private.submit_quiz(UUID, JSONB), private.get_student_attempt_review(UUID),
     private.create_class(TEXT, INT, TEXT), private.move_students(UUID[], UUID),
     private.admin_list_accounts(), private.admin_set_password(UUID, TEXT), private.admin_set_blocked(UUID, BOOLEAN),

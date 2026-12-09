@@ -333,3 +333,65 @@
   .quiz-nav-toolbar > .btn, .quiz-nav-toolbar > .toolbar { flex: 1; }
   .quiz-nav-toolbar .toolbar .btn { flex: 1; }
 }
+
+/* ------------------------------------------------------------------------------
+   Exam protection (js/exam-guard.js): no selecting or copying, a cover screen
+   when the student leaves the page, a name watermark, and blank printouts.
+   ------------------------------------------------------------------------------ */
+body.exam-locked,
+body.exam-locked * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-user-drag: none;
+}
+
+body.exam-covered #quiz-active-engine {
+  filter: blur(18px);
+  visibility: hidden;
+}
+
+.exam-cover {
+  display: none;
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  align-items: center;
+  justify-content: center;
+  padding: 1rem;
+  background: var(--bg-primary);
+}
+body.exam-covered .exam-cover { display: flex; }
+
+.exam-cover-box {
+  max-width: 420px;
+  width: 100%;
+  text-align: center;
+  background: var(--bg-card);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  padding: 1.75rem 1.5rem;
+}
+.exam-cover-title { font-size: 1.3rem; font-weight: 800; margin-bottom: 0.5rem; }
+.exam-cover-text { margin: 0 0 0.5rem; }
+.exam-cover-count { margin: 0 0 1.25rem; font-weight: 700; color: var(--danger, #B91C1C); }
+.exam-cover-box .btn { width: 100%; }
+
+.exam-watermark {
+  position: fixed;
+  inset: 0;
+  z-index: 9000;
+  pointer-events: none;
+  background-repeat: repeat;
+}
+
+@media print {
+  body.exam-locked * { visibility: hidden !important; }
+  body.exam-locked::after {
+    content: "Printing is not allowed during the quiz.";
+    visibility: visible;
+    position: fixed;
+    top: 2rem;
+    left: 2rem;
+  }
+}

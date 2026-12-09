@@ -11,6 +11,7 @@
 
 import { getSupabase, showToast, syncServerClock } from './supabase.js';
 import { requireAuth } from './auth.js';
+import { startExamGuard, stopExamGuard } from './exam-guard.js';
 import {
   escapeHtml, fmtNum, fmtPct, classLabel, courseLabel, courseTag, percentOf, pctBadgeClass,
   isQuizClosed, isScoreVisible, friendlyError, nowMs, fmtCountdown
@@ -92,7 +93,8 @@ async function initQuizEngine() {
       return;
     }
 
-    questions = qList;
+    // Each student sees the questions in their own order (the same order after a refresh)
+    questions = shuffledForStudent(qList, `${currentUser.id}:${quizId}`);
     restoreProgress();
 
     $('quiz-header-title').textContent = courseTag(currentCourse) || 'Daily Quiz';
@@ -107,10 +109,31 @@ async function initQuizEngine() {
 
     renderCurrentQuestion(0);
     setupControlEvents();
+    startExamGuard({
+      watermarkText: [currentUser.full_name, currentUser.student_id].filter(Boolean).join(' · ')
+    });
   } catch (err) {
     console.error('Quiz init error:', err);
     showErrorState('Error loading quiz', friendlyError(err));
   }
+}
+
+/** Shuffle a copy of the list with a fixed seed (Fisher–Yates on a small seeded generator). */
+function shuffledForStudent(list, seedText) {
+  let h = 2166136261;
+  for (let i = 0; i < seedText.length; i++) h = Math.imul(h ^ seedText.charCodeAt(i), 16777619);
+  const rand = () => {
+    h = Math.imul(h ^ (h >>> 15), 2246822507);
+    h = Math.imul(h ^ (h >>> 13), 3266489909);
+    h ^= h >>> 16;
+    return (h >>> 0) / 4294967296;
+  };
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 // ------------------------------------------------------------------------------
@@ -349,6 +372,7 @@ async function submitQuizToDatabase() {
 }
 
 function showCompletionCard(attempt) {
+  stopExamGuard();
   $('quiz-loading-state').classList.add('hidden');
   $('quiz-active-engine').classList.add('hidden');
   $('btn-top-submit').classList.add('hidden');
@@ -379,6 +403,7 @@ function showCompletionCard(attempt) {
 }
 
 function showErrorState(title, message) {
+  stopExamGuard();
   $('quiz-loading-state').classList.add('hidden');
   $('quiz-active-engine').classList.add('hidden');
   $('btn-top-submit').classList.add('hidden');
