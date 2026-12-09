@@ -16,7 +16,7 @@ export const APP_CONFIG = {
 
   // 2. Branding (shown in the header, footer and sign-in pages)
   APP_NAME: 'Quizora',
-  INSTITUTION_NAME: 'College Daily Quiz Portal',
+  INSTITUTION_NAME: 'ACE Institute of Management',
 
   // 3. UI Helpers
   IS_CONFIGURED: function() {
