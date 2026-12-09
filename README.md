@@ -96,7 +96,21 @@ Open **SQL Editor → New query**, paste the whole of [sql/setup.sql](sql/setup.
    **/ (root)**, and click **Save**.
 3. After a minute or two the site is live at `https://kabu631.github.io/myMentimeter/`.
 
-### 5. First accounts
+### 5. Keep the database awake
+Free Supabase projects **pause after about a week with no activity**, and the site then says *"Cannot reach
+the server"*. The workflow [.github/workflows/keep-supabase-awake.yml](.github/workflows/keep-supabase-awake.yml)
+pings the database every Monday and Thursday so that never happens. It reads the URL and key from
+`js/config.js`, so it needs no setup. After pushing, open the **Actions** tab once, enable workflows if
+GitHub asks, and click **Keep Supabase awake → Run workflow** to check it shows a green tick.
+
+If the project has already paused: open it on supabase.com and click **Restore project** (it takes a few
+minutes). A project paused for more than 90 days can't be restored. Create a new project instead, run
+`sql/setup.sql` again, and put the new URL and anon key in `js/config.js`.
+
+GitHub turns off scheduled workflows in a repository with no commits for 60 days and emails you first.
+Click the link in that email, or re-enable the workflow in the Actions tab.
+
+### 6. First accounts
 - **Teachers first:** open the site → **Create account** → **I'm a Teacher** → enter the faculty code and add each
   subject you teach, choosing its class or adding the class (for example *BBA*, *1st Semester*). A class is open to
   students once it has at least one subject.

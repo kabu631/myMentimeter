@@ -1,0 +1,40 @@
+# Free Supabase projects pause after about a week with no activity, and the
+# app then shows "Cannot reach the server". This job calls the database twice
+# a week so it never goes idle long enough to pause.
+#
+# It reads the Project URL and anon key from js/config.js (the anon key is
+# public by design), so nothing needs to be set up in GitHub secrets.
+# Run it by hand any time: Actions tab -> "Keep Supabase awake" -> Run workflow.
+
+name: Keep Supabase awake
+
+on:
+  schedule:
+    - cron: '17 3 * * 1,4'   # Mondays and Thursdays, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ping the database
+        run: |
+          URL=$(grep -oE "SUPABASE_URL: *'[^']+'" js/config.js | cut -d"'" -f2)
+          KEY=$(grep -oE "SUPABASE_ANON_KEY: *'[^']+'" js/config.js | cut -d"'" -f2)
+          echo "Pinging $URL"
+          for attempt in 1 2 3; do
+            CODE=$(curl -s -o response.txt -w '%{http_code}' -m 30 -X POST \
+              "$URL/rest/v1/rpc/server_time" \
+              -H "apikey: $KEY" -H "Authorization: Bearer $KEY" \
+              -H 'Content-Type: application/json' -d '{}') || CODE=000
+            echo "Attempt $attempt: HTTP $CODE $(cat response.txt 2>/dev/null)"
+            if [ "$CODE" = "200" ]; then exit 0; fi
+            sleep 20
+          done
+          echo "::error::Supabase did not answer. Open supabase.com and check whether the project is paused (click Restore)."
+          exit 1
