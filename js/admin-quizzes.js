@@ -157,8 +157,9 @@ async function viewQuiz(quiz) {
     .from('questions')
     .select('*')
     .eq('quiz_id', quiz.id)
-    .order('set_label', { ascending: true, nullsFirst: true })
     .order('order_index', { ascending: true });
+  // Group by set (shared questions first); works before set_label exists too
+  questions?.sort((a, b) => (a.set_label || '').localeCompare(b.set_label || '') || a.order_index - b.order_index);
 
   if (error) {
     body.innerHTML = `<div class="alert alert-danger">${escapeHtml(friendlyError(error))}</div>`;
