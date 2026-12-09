@@ -10,6 +10,7 @@
 import { getSupabase, showToast, syncServerClock } from './supabase.js';
 import { guardAdminPage, loadTeacherCourses, pickActiveCourseId, rememberActiveCourse, noCoursesHtml } from './admin-service.js';
 import { escapeHtml, courseLabel, todayIso, fmtNum, fmtDateTime, fmtCountdown, nowMs, isQuizClosed, friendlyError, ICONS } from './utils.js';
+import { readDocx, parseQuiz } from './docx-import.js';
 
 const OPTION_IDS = ['A', 'B', 'C', 'D', 'E', 'F'];
 const $ = (id) => document.getElementById(id);
@@ -96,7 +97,7 @@ async function loadQuiz(quizId) {
     $('btn-save-draft').classList.add('hidden');
     $('locked-warning').classList.remove('hidden');
     $('locked-attempt-count').textContent = attemptCount;
-    ['btn-add-q', 'btn-add-tf', 'btn-add-q-bottom'].forEach(id => $(id).classList.add('hidden'));
+    ['btn-add-q', 'btn-add-tf', 'btn-add-q-bottom', 'btn-import-docx', 'import-help'].forEach(id => $(id).classList.add('hidden'));
   }
 
   const { data: qData } = await supabase.from('questions').select('*').eq('quiz_id', quizId).order('order_index', { ascending: true });
@@ -254,6 +255,63 @@ function addQuestion(type) {
 function markDirty() { isDirty = true; }
 
 // ------------------------------------------------------------------------------
+// Import from Word (.docx) - read in the browser, nothing is uploaded
+// ------------------------------------------------------------------------------
+
+async function importDocx(file) {
+  const input = $('field-import-docx');
+  const btn = $('btn-import-docx');
+  if (!file) return;
+  btn.disabled = true;
+  btn.textContent = 'Reading...';
+  try {
+    if (!/\.docx$/i.test(file.name)) {
+      throw new Error('Choose a Word file saved as .docx. An older .doc file can be re-saved from Word as .docx.');
+    }
+    const result = parseQuiz(await readDocx(file));
+    if (result.questions.length === 0) {
+      $('import-help').open = true;
+      showToast('No questions were found in this file. See "How should the Word file look?" below.', 'warning');
+      return;
+    }
+    const hasWork = questions.some(q => q.text.trim() || (q.type !== 'true_false' && q.options.some(o => o.text.trim())));
+    if (hasWork && !confirm(`Replace the ${questions.length} question(s) in this quiz with the ${result.questions.length} from "${file.name}"?`)) return;
+
+    questions = result.questions.map(q => ({ ...q, correct: q.correct || '' }));
+    if (!$('field-title').value.trim() && result.title) $('field-title').value = result.title.slice(0, 200);
+    markDirty();
+    renderQuestions();
+    showImportReport(file.name, result);
+  } catch (err) {
+    showToast(err?.message || 'Could not read this Word file.', 'danger');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = 'Import from Word';
+    input.value = '';
+  }
+}
+
+function showImportReport(fileName, result) {
+  const box = $('import-report');
+  const n = result.questions.length;
+  const sets = [...new Set(result.questions.map(q => q.set).filter(Boolean))].sort();
+  const perSet = sets.map(s => `Set ${s}: ${result.questions.filter(q => q.set === s).length}`).join(' · ');
+  const clean = result.missingAnswers === 0 && result.warnings.length === 0;
+  const shown = result.warnings.slice(0, 8);
+  box.className = `alert ${clean ? 'alert-success' : 'alert-warning'}`;
+  box.innerHTML = `
+    <div class="import-report-body">
+      <strong>Imported ${n} question${n === 1 ? '' : 's'} from ${escapeHtml(fileName)}</strong>${perSet ? ` (${escapeHtml(perSet)})` : ''}.
+      ${result.missingAnswers
+        ? `<strong>${result.missingAnswers} question${result.missingAnswers === 1 ? ' has' : 's have'} no answer marked</strong>: pick the correct option for each before saving.`
+        : 'Every question has a correct answer marked.'}
+      Check the questions and answers below. Nothing is saved until you click Save.
+      ${shown.length ? `<ul>${shown.map(w => `<li>${escapeHtml(w)}</li>`).join('')}${result.warnings.length > shown.length ? `<li>…and ${result.warnings.length - shown.length} more.</li>` : ''}</ul>` : ''}
+    </div>`;
+  box.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+// ------------------------------------------------------------------------------
 // Events & saving
 // ------------------------------------------------------------------------------
 
@@ -261,6 +319,8 @@ function setupEvents() {
   $('btn-add-q').addEventListener('click', () => addQuestion('single_choice'));
   $('btn-add-q-bottom').addEventListener('click', () => addQuestion('single_choice'));
   $('btn-add-tf').addEventListener('click', () => addQuestion('true_false'));
+  $('btn-import-docx').addEventListener('click', () => $('field-import-docx').click());
+  $('field-import-docx').addEventListener('change', (e) => importDocx(e.target.files?.[0]));
   $('btn-save-draft').addEventListener('click', () => save('draft'));
   $('btn-save-publish').addEventListener('click', () => save(editingQuiz && editingQuiz.status === 'closed' ? 'closed' : 'published'));
 

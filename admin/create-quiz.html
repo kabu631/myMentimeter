@@ -119,10 +119,24 @@
             <span id="questions-summary" class="small muted"></span>
           </div>
           <div class="toolbar">
+            <button type="button" id="btn-import-docx" class="btn btn-outline btn-sm" aria-describedby="import-help">Import from Word</button>
+            <input type="file" id="field-import-docx" class="hidden" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
             <button type="button" id="btn-add-tf" class="btn btn-outline btn-sm">+ True / False</button>
             <button type="button" id="btn-add-q" class="btn btn-secondary btn-sm">+ Multiple choice</button>
           </div>
         </div>
+
+        <details id="import-help" class="import-help small">
+          <summary>How should the Word file look?</summary>
+          <p>Number each question (<code>1.</code> or Word numbering) and put its options after it, either on one line,
+          <code>(a) Monitor · (b) Printer · (c) Keyboard</code>, or one per line, <code>a) Monitor</code>.
+          For several papers, put a heading such as <code>Set A</code>, <code>Set B</code> before each one; each student then gets one set at random.</p>
+          <p>Mark the right answers in any of these ways: an <code>Answer: c</code> line under the question; a <code>*</code> after the right option,
+          or making only that option bold; or an <strong>Answer key</strong> section at the end, as a table (<code>Q | Set A | Set B</code>) or lines like <code>1. c</code>.
+          The file stays on your computer, and the answers are saved only on the server: students never receive them.</p>
+        </details>
+
+        <div id="import-report" class="alert hidden" role="status" aria-live="polite"></div>
 
         <div id="questions-list-container"></div>
 

@@ -316,3 +316,24 @@
   font-weight: 700;
   color: var(--primary);
 }
+
+/* Import questions from a Word file */
+.import-help {
+  margin: -0.25rem 0 1.25rem;
+  color: var(--text-muted);
+}
+.import-help summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--primary);
+  width: fit-content;
+}
+.import-help p {
+  margin: 0.5rem 0 0;
+  max-width: 75ch;
+}
+.import-report-body { min-width: 0; }
+.import-report-body ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.2rem;
+}

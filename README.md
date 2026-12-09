@@ -124,7 +124,9 @@ Click the link in that email, or re-enable the workflow in the Actions tab.
 ## Day-to-day use
 
 1. **After class:** Quizzes → **+ New Quiz** → write the questions → **Publish now**. You can set an
-   quiz timer (5–60 minutes); the quiz closes by itself when it runs out.
+   quiz timer (5–60 minutes); the quiz closes by itself when it runs out. To reuse a paper you already
+   wrote, press **Import from Word** and choose the .docx: numbered questions, `(a) … (b) …` options,
+   `Set A` / `Set B` headings and an answer key are read in the browser (the file is never uploaded).
 2. Students take it from their dashboard and see their score.
 3. The quiz closes when the timer ends (or when you press **Close**). Students can then review the correct
    answers, if you allowed it.
